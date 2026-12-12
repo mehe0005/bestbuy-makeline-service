@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -59,6 +60,8 @@ func OrderMiddleware(orderService *OrderService) gin.HandlerFunc {
 
 // Fetches orders from the order queue and stores them in database
 func fetchOrders(c *gin.Context) {
+	start := time.Now()
+
 	client, ok := c.MustGet("orderService").(*OrderService)
 	if !ok {
 		log.Printf("Failed to get order service")
@@ -66,30 +69,34 @@ func fetchOrders(c *gin.Context) {
 		return
 	}
 
-	// Get orders from the queue
+	stage := time.Now()
 	orders, err := getOrdersFromQueue()
+	log.Printf("TIMING: Service Bus took %v", time.Since(stage))
 	if err != nil {
 		log.Printf("Failed to fetch orders from queue: %s", err)
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
 
-	// Save orders to database
+	stage = time.Now()
 	err = client.repo.InsertOrders(orders)
+	log.Printf("TIMING: Cosmos DB insert took %v", time.Since(stage))
 	if err != nil {
 		log.Printf("Failed to save orders to database: %s", err)
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
 
-	// Return the orders to be processed
+	stage = time.Now()
 	orders, err = client.repo.GetPendingOrders()
+	log.Printf("TIMING: Cosmos DB query took %v", time.Since(stage))
 	if err != nil {
 		log.Printf("Failed to get pending orders from database: %s", err)
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
 
+	log.Printf("TIMING: Entire fetchOrders took %v", time.Since(start))
 	c.IndentedJSON(http.StatusOK, orders)
 }
 
